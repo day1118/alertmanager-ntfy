@@ -1,6 +1,6 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "extends": ["config:best-practices"],
+    "extends": ["config:best-practices", "local>day1118/renovate-config:org-inherited-config"],
     "prHourlyLimit": 0,
     "branchConcurrentLimit": 0,
     "prConcurrentLimit": 0,
@@ -9,7 +9,8 @@
             "matchManagers": ["gomod", "dockerfile"],
             "automerge": true,
             "automergeType": "pr",
-            "matchUpdateTypes": ["minor", "patch"]
+            "matchUpdateTypes": ["minor", "patch"],
+            "labels": ["renovate:automatic"]
         }
     ],
     "postUpdateOptions": ["gomodTidy"]
