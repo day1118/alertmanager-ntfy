@@ -1,7 +1,7 @@
 package server
 
 import (
-	"strings"
+	"slices"
 	"testing"
 	"text/template"
 
@@ -10,96 +10,81 @@ import (
 )
 
 func TestRenderLabelsTemplate(t *testing.T) {
+	const showLabelsTemplate = `{{- if index . "show_labels" -}}
+  {{- $showList := split (index . "show_labels") "," -}}
+  {{- range $i, $key := $showList -}}
+    {{- if and (ne $key "show_labels") (index $ $key) -}}
+      {{- if $i }}, {{ end -}}{{ capitalize (index $ $key) }}
+    {{- end -}}
+  {{- end -}}
+{{- else -}}
+  {{- range $key, $value := . -}}
+    {{- if ne $key "show_labels" -}}{{ $key }}={{ $value }} {{ end -}}
+  {{- end -}}
+{{- end -}}`
+
 	tests := []struct {
-		name           string
-		templateStr    string
-		labels         map[string]string
-		expectedTags   []string
-		expectError    bool
+		name         string
+		templateStr  string
+		labels       map[string]string
+		expectedTags []string
+		expectError  bool
 	}{
 		{
-			name:        "nil template uses default behavior",
-			templateStr: "",
-			labels:      map[string]string{"severity": "critical", "service": "api"},
-			expectedTags: []string{"severity = critical", "service = api"},
-			expectError: false,
+			name:         "nil template uses default behavior",
+			templateStr:  "",
+			labels:       map[string]string{"severity": "critical", "service": "api"},
+			expectedTags: []string{"service = api", "severity = critical"},
+			expectError:  false,
 		},
 		{
-			name:        "empty template returns no tags",
-			templateStr: "{{/* empty template */}}",
-			labels:      map[string]string{"severity": "critical"},
+			name:         "empty template returns no tags",
+			templateStr:  "{{/* empty template */}}",
+			labels:       map[string]string{"severity": "critical"},
 			expectedTags: []string{},
-			expectError: false,
+			expectError:  false,
 		},
 		{
-			name:        "custom format with colons",
-			templateStr: "{{range $key, $value := .}}{{$key}}: {{$value}}{{end}}",
-			labels:      map[string]string{"severity": "critical", "service": "api"},
-			expectedTags: []string{"severity: critical", "service: api"},
-			expectError: false,
+			name:         "custom format with colons",
+			templateStr:  "{{range $key, $value := .}}{{$key}}: {{$value}}, {{end}}",
+			labels:       map[string]string{"severity": "critical", "service": "api"},
+			expectedTags: []string{"service: api", "severity: critical"},
+			expectError:  false,
 		},
 		{
-			name:        "split function test",
-			templateStr: "{{- $items := split (index . \"list\") \",\" -}}{{- range $i, $item := $items -}}{{- if $i }},{{ end -}}{{ trim $item }}{{- end -}}",
-			labels:      map[string]string{"list": "item1, item2 , item3"},
+			name:         "split function test",
+			templateStr:  "{{- $items := split (index . \"list\") \",\" -}}{{- range $i, $item := $items -}}{{- if $i }},{{ end -}}{{ trim $item }}{{- end -}}",
+			labels:       map[string]string{"list": "item1, item2 , item3"},
 			expectedTags: []string{"item1", "item2", "item3"},
-			expectError: false,
+			expectError:  false,
 		},
 		{
-			name:        "conditional template",
-			templateStr: "{{range $key, $value := .}}{{if ne $key \"internal\"}}{{$key}}={{$value}}{{end}}{{end}}",
-			labels:      map[string]string{"severity": "critical", "internal": "debug", "service": "api"},
-			expectedTags: []string{"severity=critical", "service=api"},
-			expectError: false,
+			name:         "conditional template",
+			templateStr:  "{{range $key, $value := .}}{{if ne $key \"internal\"}}{{$key}}={{$value}},{{end}}{{end}}",
+			labels:       map[string]string{"severity": "critical", "internal": "debug", "service": "api"},
+			expectedTags: []string{"service=api", "severity=critical"},
+			expectError:  false,
 		},
 		{
-			name:        "custom functions test",
-			templateStr: "{{range $key, $value := .}}{{if contains $key \"env\"}}{{ upper $key }}={{ lower $value }}{{end}}{{end}}",
-			labels:      map[string]string{"environment": "PRODUCTION", "severity": "critical"},
+			name:         "custom functions test",
+			templateStr:  "{{range $key, $value := .}}{{if contains $key \"env\"}}{{ upper $key }}={{ lower $value }}{{end}}{{end}}",
+			labels:       map[string]string{"environment": "PRODUCTION", "severity": "critical"},
 			expectedTags: []string{"ENVIRONMENT=production"},
-			expectError: false,
+			expectError:  false,
 		},
 		{
-			name: "show_labels with uppercase values",
-			templateStr: `{{- if index . "show_labels" -}}
-  {{- if ne (index . "show_labels") "" -}}
-    {{- $show_list := split (index . "show_labels") "," -}}
-    {{- range $i, $key := $show_list -}}
-      {{- $key := trim $key -}}
-      {{- if and (ne $key "show_labels") (index $ $key) -}}
-        {{- if $i }}, {{ end -}}{{ $key }}={{ upper (index $ $key) }}
-      {{- end -}}
-    {{- end -}}
-  {{- end -}}
-{{- else -}}
-  {{- range $key, $value := . -}}
-    {{- if ne $key "show_labels" -}}{{ $key }}={{ $value }} {{ end -}}
-  {{- end -}}
-{{- end -}}`,
-			labels:      map[string]string{"show_labels": "severity,service", "severity": "critical", "service": "api", "internal": "debug"},
-			expectedTags: []string{"severity=CRITICAL", "service=API"},
-			expectError: false,
+			name:         "show_labels preserves the requested order",
+			templateStr:  showLabelsTemplate,
+			labels:       map[string]string{"show_labels": "severity,service", "severity": "critical", "service": "api", "internal": "debug"},
+			expectedTags: []string{"Critical", "Api"},
+			expectError:  false,
 		},
 		{
-			name: "show_labels not set, uses default behavior",
-			templateStr: `{{- if index . "show_labels" -}}
-  {{- if ne (index . "show_labels") "" -}}
-    {{- $show_list := split (index . "show_labels") "," -}}
-    {{- range $i, $key := $show_list -}}
-      {{- $key := trim $key -}}
-      {{- if and (ne $key "show_labels") (index $ $key) -}}
-        {{- if $i }}, {{ end -}}{{ $key }}={{ upper (index $ $key) }}
-      {{- end -}}
-    {{- end -}}
-  {{- end -}}
-{{- else -}}
-  {{- range $key, $value := . -}}
-    {{- if ne $key "show_labels" -}}{{ $key }}={{ $value }} {{ end -}}
-  {{- end -}}
-{{- end -}}`,
-			labels:      map[string]string{"severity": "critical", "service": "api"},
-			expectedTags: []string{"severity=critical ", "service=api "},
-			expectError: false,
+			name:         "show_labels not set, groups space-separated pairs",
+			templateStr:  showLabelsTemplate,
+			labels:       map[string]string{"severity": "critical", "service": "api"},
+			expectedTags: []string{"service=api severity=critical"},
+			expectError:  false,
 		},
 	}
 
@@ -135,22 +120,12 @@ func TestRenderLabelsTemplate(t *testing.T) {
 				t.Errorf("Unexpected error: %v", err)
 			}
 
-			// Check expected number of tags
-			if len(tags) != len(tt.expectedTags) {
-				t.Errorf("Expected %d tags, got %d. Tags: %v, Expected: %v", len(tt.expectedTags), len(tags), tags, tt.expectedTags)
-				return
+			if tt.templateStr == "" {
+				// With no template, the renderer iterates over a Go map.
+				slices.Sort(tags)
 			}
-
-			// Check that all expected tags are present (order may vary due to map iteration)
-			tagSet := make(map[string]bool)
-			for _, tag := range tags {
-				tagSet[strings.TrimSpace(tag)] = true
-			}
-
-			for _, expectedTag := range tt.expectedTags {
-				if !tagSet[expectedTag] {
-					t.Errorf("Expected tag %q not found in %v", expectedTag, tags)
-				}
+			if !slices.Equal(tags, tt.expectedTags) {
+				t.Errorf("renderLabelsTemplate() = %q, want %q", tags, tt.expectedTags)
 			}
 		})
 	}
