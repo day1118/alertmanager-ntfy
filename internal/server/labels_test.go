@@ -116,7 +116,7 @@ func TestRenderLabelsTemplate(t *testing.T) {
 
 			// Set up the template if provided
 			if tt.templateStr != "" {
-				tmpl, err := template.New("").Funcs(config.TemplateFuncs()).Parse(tt.templateStr)
+				tmpl, err := template.New("").Funcs(config.TemplateFuncs).Parse(tt.templateStr)
 				if err != nil {
 					t.Fatalf("Failed to parse template: %v", err)
 				}
